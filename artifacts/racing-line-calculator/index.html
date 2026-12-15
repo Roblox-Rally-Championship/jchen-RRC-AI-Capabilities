@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Racing Line Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: controls column on the left, map and results on the right; stacks to one column on phones. */
+:root{
+  --paper:#f3f4f1; --panel:#ffffff; --ink:#1c2321; --muted:#5d6a66; --rule:#d5dad6;
+  --tarmac:#8b9390; --line:#d8431f; --centre:#2f6f8f; --good:#2c7a4b; --warn:#b26a00;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --paper:#141917; --panel:#1c2321; --ink:#e8ece9; --muted:#9aa7a2; --rule:#313b38;
+  --tarmac:#59625f; --line:#ff7a52; --centre:#6db7d8; --good:#62c48a; --warn:#e3a441; color-scheme:dark; } }
+:root[data-theme="dark"]{
+  --paper:#141917; --panel:#1c2321; --ink:#e8ece9; --muted:#9aa7a2; --rule:#313b38;
+  --tarmac:#59625f; --line:#ff7a52; --centre:#6db7d8; --good:#62c48a; --warn:#e3a441; color-scheme:dark; }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+header{padding:20px 20px 8px;max-width:1280px;margin:0 auto}
+h1{font-family:var(--display);font-weight:700;font-size:34px;letter-spacing:.01em;margin:0;text-wrap:balance}
+header p{margin:6px 0 0;color:var(--muted);max-width:65ch}
+main{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:16px;padding:12px 20px 28px;max-width:1280px;margin:0 auto}
+@media (max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px;min-width:0}
+h2{font-family:var(--display);font-weight:600;font-size:20px;margin:0 0 8px;letter-spacing:.02em}
+label{display:block;font-weight:500;margin:10px 0 4px}
+.hint{color:var(--muted);font-size:13px;margin:2px 0 0}
+textarea,input[type=number]{width:100%;font-family:var(--mono);font-size:13px;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:8px}
+textarea{min-height:170px;resize:vertical;white-space:pre;overflow:auto}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font-family:var(--body);font-weight:600;font-size:14px;border-radius:4px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);padding:8px 12px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--line);outline-offset:2px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.right{display:grid;gap:16px;min-width:0}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:820px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tile{border:1px solid var(--rule);border-radius:4px;padding:8px 10px;background:var(--paper)}
+.tile b{display:block;font-family:var(--display);font-size:24px;font-variant-numeric:tabular-nums;line-height:1.1}
+.tile span{color:var(--muted);font-size:12.5px}
+canvas{width:100%;height:auto;display:block;border-radius:4px;background:var(--paper);border:1px solid var(--rule)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:8px}
+.sw{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#out{min-height:150px}
+#status{font-size:13px;margin-top:8px;color:var(--muted)}
+#status.err{color:var(--warn);font-weight:600}
+ul{margin:6px 0 0;padding-left:18px;max-width:65ch}
+li{margin:3px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Racing Line Calculator</h1>
+  <p>Paste a road centreline with widths. The tool finds the smoothest line that stays inside the road: wide on entry, tight to the inside at the apex, wide on exit. The road itself is never changed.</p>
+</header>
+<main>
+  <section aria-labelledby="in-h">
+    <h2 id="in-h">Road</h2>
+    <label for="csv">Centreline, one point per line</label>
+    <textarea id="csv" spellcheck="false"></textarea>
+    <p class="hint">Columns: x, z, width. Optional fourth column: y (height). Points in driving order. Units are studs.</p>
+    <div class="row">
+      <div><label for="margin">Margin from road edge</label><input id="margin" type="number" min="0" step="0.5" value="5.5"><p class="hint">Half a car width plus safety.</p></div>
+      <div><label for="step">Working spacing</label><input id="step" type="number" min="1" step="0.5" value="3"><p class="hint">Smaller is finer and slower.</p></div>
+    </div>
+    <div class="row">
+      <div><label for="nmin">Node spacing in tight turns</label><input id="nmin" type="number" min="2" step="1" value="9"></div>
+      <div><label for="nmax">Node spacing on straights</label><input id="nmax" type="number" min="4" step="1" value="32"></div>
+    </div>
+    <div class="row">
+      <div><label for="a0">Start offset</label><input id="a0" type="number" step="0.5" value="0"></div>
+      <div><label for="a1">End offset</label><input id="a1" type="number" step="0.5" value="0"></div>
+    </div>
+    <p class="hint">Offsets are measured to the right of the driving direction. Use them to join an existing path.</p>
+    <div class="actions">
+      <button id="run" type="button">Calculate line</button>
+      <button id="ex" class="ghost" type="button">Load example road</button>
+    </div>
+    <div id="status" role="status"></div>
+  </section>
+  <div class="right">
+    <section aria-labelledby="map-h">
+      <h2 id="map-h">Line</h2>
+      <div class="tiles">
+        <div class="tile"><b id="t-len">–</b><span>line length (centre <i id="t-len0">–</i>)</span></div>
+        <div class="tile"><b id="t-rad">–</b><span>tightest radius (centre <i id="t-rad0">–</i>)</span></div>
+        <div class="tile"><b id="t-off">–</b><span>largest offset from centre</span></div>
+        <div class="tile"><b id="t-lim">–</b><span>of the line runs on the limit</span></div>
+      </div>
+      <canvas id="cv" width="1200" height="640" aria-label="Top view of the road, its centreline and the racing line" style="margin-top:12px"></canvas>
+      <div class="legend"><span><i class="sw" style="background:var(--tarmac)"></i>road</span><span><i class="sw" style="background:var(--centre)"></i>centreline</span><span><i class="sw" style="background:var(--line)"></i>racing line</span><span>dots: path nodes</span></div>
+    </section>
+    <section aria-labelledby="out-h">
+      <h2 id="out-h">Output</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-nodes" aria-selected="true">Path nodes</button>
+        <button type="button" role="tab" id="tab-line" aria-selected="false">Full line</button>
+        <button type="button" role="tab" id="tab-luau" aria-selected="false">Luau table</button>
+        <button type="button" class="ghost" id="copy">Copy</button>
+      </div>
+      <textarea id="out" readonly spellcheck="false"></textarea>
+      <p class="hint" id="out-hint"></p>
+    </section>
+    <section aria-labelledby="how-h">
+      <h2 id="how-h">How it works, and what it does not do</h2>
+      <ul>
+        <li>The centreline is resampled to even spacing. Each point may slide left or right by up to half the road width minus the margin.</li>
+        <li>The line minimises total bending (curvature squared, summed along the line), solved coarse to fine so long sweeps settle before detail.</li>
+        <li>Node spacing follows the bend: about 0.35 of the local radius, between the two limits you set.</li>
+        <li>It is the geometric minimum-curvature line. It does not model speed, grip, braking, crests or camber, so it is a strong first pass, not a lap-time optimum.</li>
+        <li>It knows nothing about bales, chicanes or corner-cut bricks. Narrow the width in the input where the usable road is narrower.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+function exampleRoad(){
+  const segs=[["s",140,22],["a",-45,110,22],["s",70,22],["a",180,27,34],["s",300,22],["a",-85,190,22],["s",60,22],["a",15,220,22],["s",220,22]];
+  let x=0,z=0,h=40,out=[[x,z,22]];
+  const dir=d=>[Math.sin(d*Math.PI/180),-Math.cos(d*Math.PI/180)];
+  for(const s of segs){
+    if(s[0]==="s"){const n=Math.round(s[1]/5);for(let k=0;k<n;k++){const d=dir(h);x+=d[0]*s[1]/n;z+=d[1]*s[1]/n;out.push([x,z,s[2]]);}}
+    else{const ang=s[1],rad=s[2],arc=Math.abs(ang*Math.PI/180)*rad,n=Math.max(2,Math.round(arc/(rad>60?5:3)));
+      for(let k=0;k<n;k++){const d=dir(h+ang/n/2),c=2*rad*Math.sin(Math.abs(ang/n*Math.PI/180)/2);x+=d[0]*c;z+=d[1]*c;h+=ang/n;out.push([x,z,s[3]]);}}
+  }
+  for(let p=0;p<4;p++)for(let i=1;i<out.length-1;i++)out[i][2]=Math.max(out[i][2],(out[i-1][2]+out[i+1][2])/2*0.985);
+  return out.map(r=>r[0].toFixed(1)+", "+r[1].toFixed(1)+", "+r[2].toFixed(1)).join("\n");
+}
+function parse(txt){
+  const pts=[];const lines=txt.split(/\r?\n/);
+  for(let n=0;n<lines.length;n++){const t=lines[n].trim();if(!t||/^[#a-zA-Z]/.test(t))continue;
+    const v=t.split(/[,;\s]+/).map(Number);
+    if(v.length<3||v.slice(0,3).some(isNaN))throw new Error("Line "+(n+1)+" needs three numbers: x, z, width.");
+    if(v[2]<=0)throw new Error("Line "+(n+1)+": width must be above zero.");
+    pts.push({x:v[0],z:v[1],w:v[2],y:(v.length>3&&!isNaN(v[3]))?v[3]:0});}
+  if(pts.length<6)throw new Error("Give at least six points.");
+  return pts;
+}
+function solve(src,margin,step,a0,a1){
+  const cum=[0];for(let i=1;i<src.length;i++)cum[i]=cum[i-1]+Math.hypot(src[i].x-src[i-1].x,src[i].z-src[i-1].z);
+  const total=cum[cum.length-1];if(total<step*6)throw new Error("The road is too short for this working spacing.");
+  const c=[];let k=0;
+  for(let s=0;s<=total+1e-9;s+=step){while(k<src.length-2&&cum[k+1]<s)k++;const f=Math.min(1,Math.max(0,(s-cum[k])/Math.max(cum[k+1]-cum[k],1e-9)));
+    const A=src[k],B=src[k+1];c.push({x:A.x+(B.x-A.x)*f,z:A.z+(B.z-A.z)*f,w:A.w+(B.w-A.w)*f,y:A.y+(B.y-A.y)*f});}
+  const m=c.length,nx=new Float64Array(m),nz=new Float64Array(m),lim=new Float64Array(m),a=new Float64Array(m);
+  for(let i=0;i<m;i++){const p=c[Math.max(0,i-1)],q=c[Math.min(m-1,i+1)];let fx=q.x-p.x,fz=q.z-p.z;const L=Math.hypot(fx,fz)||1;fx/=L;fz/=L;nx[i]=-fz;nz[i]=fx;lim[i]=Math.max(0,c[i].w/2-margin);}
+  const cl=(v,i)=>Math.max(-lim[i],Math.min(lim[i],v));
+  const px=i=>c[i].x+nx[i]*a[i],pz=i=>c[i].z+nz[i]*a[i];
+  for(const st of [32,16,8,4,2,1]){
+    const idx=[];for(let i=0;i<m;i+=st)idx.push(i);if(idx[idx.length-1]!==m-1)idx.push(m-1);
+    const q=idx.length;a[0]=cl(a0,0);a[m-1]=cl(a1,m-1);
+    const sweeps=st===1?400:250;
+    // weights 1/h^3 turn squared second differences into the integral of curvature squared,
+    // so the line is not rewarded just for bunching points on the inside of a bend
+    const w=new Float64Array(q).fill(1);
+    for(let it=0;it<sweeps;it++){
+      if(it%8===0){for(let u=1;u<q-1;u++){const h=Math.max(0.5,(Math.hypot(px(idx[u])-px(idx[u-1]),pz(idx[u])-pz(idx[u-1]))+Math.hypot(px(idx[u+1])-px(idx[u]),pz(idx[u+1])-pz(idx[u])))/2);w[u]=1/(h*h*h);}w[0]=w[1];w[q-1]=w[q-2];}
+      for(let u=2;u<q-2;u++){const i=idx[u],i1=idx[u-1],i2=idx[u+1],i0=idx[u-2],i3=idx[u+2];
+        const X=c[i].x,Z=c[i].z,n1=nx[i],n2=nz[i],w0=w[u-1],w1=w[u],w2=w[u+1];
+        const q0=(px(i0)-2*px(i1)+X)*n1+(pz(i0)-2*pz(i1)+Z)*n2,q1=(px(i1)+px(i2)-2*X)*n1+(pz(i1)+pz(i2)-2*Z)*n2,q2=(px(i3)-2*px(i2)+X)*n1+(pz(i3)-2*pz(i2)+Z)*n2;
+        a[i]=cl((2*w1*q1-w0*q0-w2*q2)/(w0+4*w1+w2),i);}
+      if(q>=4){a[idx[1]]=cl((a[idx[0]]+a[idx[2]])/2,idx[1]);a[idx[q-2]]=cl((a[idx[q-1]]+a[idx[q-3]])/2,idx[q-2]);}
+    }
+    for(let u=0;u<q-1;u++){const i0=idx[u],i1=idx[u+1];for(let i=i0+1;i<i1;i++){const f=(i-i0)/(i1-i0);a[i]=cl(a[i0]+(a[i1]-a[i0])*f,i);}}
+  }
+  const line=[];for(let i=0;i<m;i++)line.push({x:px(i),z:pz(i),y:c[i].y,off:a[i],lim:lim[i]});
+  return {c,line,nx,nz};
+}
+function curv(P,i,g){const A=P[i-g],B=P[i],C=P[i+g];const ax=B.x-A.x,az=B.z-A.z,bx=C.x-B.x,bz=C.z-B.z;const la=Math.hypot(ax,az),lb=Math.hypot(bx,bz);if(la<1e-6||lb<1e-6)return 0;return Math.abs(ax*bz-az*bx)/(la*lb)/((la+lb)/2);}
+function length(P){let s=0;for(let i=1;i<P.length;i++)s+=Math.hypot(P[i].x-P[i-1].x,P[i].z-P[i-1].z);return s;}
+function maxCurv(P){let mk=0;for(let i=3;i<P.length-3;i++)mk=Math.max(mk,curv(P,i,3));return mk;}
+function nodes(line,nmin,nmax){const out=[line[0]];let acc=0;for(let i=3;i<line.length-3;i++){acc+=Math.hypot(line[i].x-line[i-1].x,line[i].z-line[i-1].z);const want=Math.max(nmin,Math.min(nmax,0.35/Math.max(curv(line,i,3),1e-4)));if(acc>=want){acc=0;out.push(line[i]);}}out.push(line[line.length-1]);return out;}
+let last=null,tab="nodes";
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+function draw(r,nd){
+  const cv=$("cv"),g=cv.getContext("2d"),W=cv.width,Hh=cv.height;g.clearRect(0,0,W,Hh);
+  let x0=1e18,x1=-1e18,z0=1e18,z1=-1e18;
+  for(let i=0;i<r.c.length;i++){for(const s of [-1,1]){const x=r.c[i].x+r.nx[i]*s*r.c[i].w/2,z=r.c[i].z+r.nz[i]*s*r.c[i].w/2;x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}}
+  const pad=30,sc=Math.min((W-2*pad)/(x1-x0||1),(Hh-2*pad)/(z1-z0||1)),ox=(W-(x1-x0)*sc)/2,oz=(Hh-(z1-z0)*sc)/2;
+  const X=x=>ox+(x-x0)*sc,Z=z=>oz+(z-z0)*sc;
+  g.fillStyle=css("--tarmac");g.beginPath();
+  for(let i=0;i<r.c.length;i++){const x=r.c[i].x-r.nx[i]*r.c[i].w/2,z=r.c[i].z-r.nz[i]*r.c[i].w/2;i?g.lineTo(X(x),Z(z)):g.moveTo(X(x),Z(z));}
+  for(let i=r.c.length-1;i>=0;i--){const x=r.c[i].x+r.nx[i]*r.c[i].w/2,z=r.c[i].z+r.nz[i]*r.c[i].w/2;g.lineTo(X(x),Z(z));}
+  g.closePath();g.fill();
+  g.lineWidth=1.5;g.setLineDash([6,6]);g.strokeStyle=css("--centre");g.beginPath();r.c.forEach((p,i)=>i?g.lineTo(X(p.x),Z(p.z)):g.moveTo(X(p.x),Z(p.z)));g.stroke();g.setLineDash([]);
+  g.lineWidth=3;g.lineJoin="round";g.strokeStyle=css("--line");g.beginPath();r.line.forEach((p,i)=>i?g.lineTo(X(p.x),Z(p.z)):g.moveTo(X(p.x),Z(p.z)));g.stroke();
+  g.fillStyle=css("--ink");for(const p of nd){g.beginPath();g.arc(X(p.x),Z(p.z),3,0,7);g.fill();}
+  g.font="500 13px "+css("--body");g.fillStyle=css("--muted");g.fillText("start",X(r.c[0].x)+8,Z(r.c[0].z)-8);g.fillText("end",X(r.c[r.c.length-1].x)+8,Z(r.c[r.c.length-1].z)-8);
+  const bar=Math.pow(10,Math.floor(Math.log10(120/sc)));g.strokeStyle=css("--ink");g.lineWidth=2;g.beginPath();g.moveTo(pad,Hh-18);g.lineTo(pad+bar*sc,Hh-18);g.stroke();g.fillStyle=css("--ink");g.fillText(bar+" studs",pad,Hh-24);
+}
+function show(){
+  if(!last)return;const {r,nd}=last;let t="",hint="";
+  if(tab==="nodes"){t="x, y, z, offset\n"+nd.map(p=>[p.x.toFixed(2),p.y.toFixed(2),p.z.toFixed(2),p.off.toFixed(2)].join(", ")).join("\n");hint=nd.length+" nodes. Offset is to the right of the driving direction. Add your own height above the road if the path parts need it.";}
+  else if(tab==="line"){t="x, y, z, offset\n"+r.line.map(p=>[p.x.toFixed(2),p.y.toFixed(2),p.z.toFixed(2),p.off.toFixed(2)].join(", ")).join("\n");hint=r.line.length+" points at the working spacing.";}
+  else{t="local nodes = {\n"+nd.map(p=>"\tVector3.new("+p.x.toFixed(2)+", "+p.y.toFixed(2)+", "+p.z.toFixed(2)+"),").join("\n")+"\n}";hint="Paste into a Studio command or script.";}
+  $("out").value=t;$("out-hint").textContent=hint;
+  for(const k of ["nodes","line","luau"])$("tab-"+k).setAttribute("aria-selected",k===tab?"true":"false");
+}
+function run(){
+  const st=$("status");st.className="";
+  try{
+    const src=parse($("csv").value),margin=+$("margin").value,step=+$("step").value,nmin=+$("nmin").value,nmax=+$("nmax").value;
+    if(!(step>0))throw new Error("Working spacing must be above zero.");
+    if(nmax<nmin)throw new Error("Node spacing on straights must be at least the spacing in tight turns.");
+    const t0=performance.now(),r=solve(src,margin,step,+$("a0").value||0,+$("a1").value||0),nd=nodes(r.line,nmin,nmax);
+    const l0=length(r.c),l1=length(r.line),k0=maxCurv(r.c),k1=maxCurv(r.line);
+    let mo=0,on=0;for(const p of r.line){mo=Math.max(mo,Math.abs(p.off));if(p.lim>0&&Math.abs(p.off)>=p.lim-0.01)on++;}
+    $("t-len").textContent=l1.toFixed(0);$("t-len0").textContent=l0.toFixed(0);
+    $("t-rad").textContent=k1>1e-6?(1/k1).toFixed(0):"straight";$("t-rad0").textContent=k0>1e-6?(1/k0).toFixed(0):"straight";
+    $("t-off").textContent=mo.toFixed(1);$("t-lim").textContent=(100*on/r.line.length).toFixed(0)+"%";
+    last={r,nd};draw(r,nd);show();
+    const narrow=r.line.filter(p=>p.lim<=0).length;
+    st.textContent="Done in "+(performance.now()-t0).toFixed(0)+" ms. "+src.length+" input points."+(narrow?" Warning: "+narrow+" points are narrower than twice the margin, so the line sits on the centre there.":"");
+    if(narrow)st.className="err";
+  }catch(e){st.className="err";st.textContent=e.message;}
+}
+$("run").addEventListener("click",run);
+$("ex").addEventListener("click",()=>{$("csv").value=exampleRoad();run();});
+for(const k of ["nodes","line","luau"])$("tab-"+k).addEventListener("click",()=>{tab=k;show();});
+$("copy").addEventListener("click",async()=>{const b=$("copy");try{await navigator.clipboard.writeText($("out").value);b.textContent="Copied";}catch(e){$("out").select();b.textContent="Select all, then copy";}setTimeout(()=>b.textContent="Copy",1600);});
+new MutationObserver(()=>{if(last)draw(last.r,last.nd);}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+$("csv").value=exampleRoad();run();
+</script>
+</body>
+</html>
